@@ -72,13 +72,20 @@ class Fingerprint:
     mode: int
     size: int
     modified: int
-    changed: int
+    change_or_birth: int
 
     @classmethod
     def of(cls, info: os.stat_result) -> "Fingerprint":
-        return cls(
-            info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
-        )
+        mode = info.st_mode
+        stamp = info.st_ctime_ns
+        if os.name == "nt":
+            # On Windows CPython 3.12 can report creation time for lstat().st_ctime
+            # and change time for fstat().st_ctime. Both report the same birth time.
+            stamp = getattr(info, "st_birthtime_ns", stamp)
+            if stat.S_ISREG(mode):
+                # Only a pathname can give Python the .exe/.cmd suffix hint.
+                mode &= ~0o111
+        return cls(info.st_dev, info.st_ino, mode, info.st_size, info.st_mtime_ns, stamp)
 
     def check(self, info: os.stat_result, path: Path) -> None:
         if self != Fingerprint.of(info):
@@ -137,14 +144,19 @@ def capture(
         notify(Progress("backup", rel, processed, total))
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         with os.fdopen(os.open(path, flags), "rb") as stream:
-            expected.check(os.fstat(stream.fileno()), path)
+            opened = os.fstat(stream.fileno())
+            expected.check(opened, path)
             for block in chunks(stream):
                 identifiers.append(save(block))
                 hasher.update(block)
                 processed += len(block)
                 size += len(block)
                 notify(Progress("backup", rel, processed, total))
-            expected.check(os.fstat(stream.fileno()), path)
+            finished = os.fstat(stream.fileno())
+            expected.check(finished, path)
+            # Compare change times from like-for-like handle queries as well.
+            if opened.st_ctime_ns != finished.st_ctime_ns:
+                raise SourceChanged(f"File metadata changed during read: {rel}")
         if size != expected.size:
             raise SourceChanged(f"File length changed: {rel}")
         entries.append(

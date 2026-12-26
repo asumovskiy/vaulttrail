@@ -56,7 +56,7 @@ The reader checks each chunk address after decompression. Separate repositories 
 ## A snapshot from start to commit
 
 1. `BEGIN IMMEDIATE` reserves the writer slot. The operation reads and authenticates the current catalog inside this transaction.
-2. Enumerate the source and check for unsupported names, links, special files, Unicode and case collisions. Keep a fingerprint of each entry: device, inode, mode, size, modification and change times as exposed by the OS.
+2. Enumerate the source and check for unsupported names, links, special files, Unicode and case collisions. Keep a fingerprint of each entry: device, inode, mode, size, modification time and either POSIX change time or Windows creation time. Windows reports some execute bits from the filename alone. Exclude those hints from the comparison and compare the open handle's change time before and after the read.
 3. Read each regular file in order. Compare the path and open handle with the recorded fingerprint, then check the handle again after reading. FastCDC uses 64 KiB minimum, 256 KiB target and 1 MiB maximum boundaries. The streaming reader retains the uncertain suffix across 4 MiB reads. A file's last block may be shorter than the minimum.
 4. Compute each address from the original bytes. Authenticate and compare an existing block on its first use in this snapshot. Insert a new block once, even if many paths reference it. Compute a separate SHA-256 over the complete file stream.
 5. Repeat the enumeration and compare it with the first scan. Create the encrypted manifest, append the snapshot to the catalog and increment the generation. The final cancellation check runs before commit. Errors roll back all inserts and the header update together.

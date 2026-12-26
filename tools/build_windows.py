@@ -1,12 +1,14 @@
 """Build a standalone directory, exercise its Qt worker, optionally wrap it in an MSI."""
 
 import argparse
+import filecmp
 import hashlib
 import shutil
 import subprocess
 import sys
 from importlib import metadata
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from uuid import NAMESPACE_URL, uuid5
 from xml.etree import ElementTree as ET
@@ -137,6 +139,25 @@ def stable_id(path):
     return uuid5(NAMESPACE_URL, "https://github.com/asumovskiy/vaulttrail/msi/" + path.as_posix())
 
 
+def check_installer(package):
+    """Extract a disposable administrative image without registering an installation."""
+    with TemporaryDirectory(prefix="msi-", dir=BUILD) as tmp:
+        image = Path(tmp) / "image"
+        subprocess.run(
+            ["msiexec.exe", "/a", package, "/qn", "/norestart", f"TARGETDIR={image}"],
+            timeout=120,
+            check=True,
+        )
+        (executable,) = image.rglob("VaultTrail.exe")
+        for path in PAYLOAD.rglob("*"):
+            if path.is_file() and not filecmp.cmp(
+                path, executable.parent / path.relative_to(PAYLOAD), shallow=False
+            ):
+                raise SystemExit(f"Installer payload mismatch: {path.name}")
+        subprocess.run([executable, "--self-test"], cwd=tmp, check=True, timeout=90)
+    print("Extracted installer passed payload comparison and recovery test")
+
+
 def installer():
     version = metadata.version("vaulttrail")
     wix = BUILD / "wix314"
@@ -214,6 +235,7 @@ def installer():
         cwd=BUILD,
         check=True,
     )
+    check_installer(output)
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
     output.with_suffix(".msi.sha256").write_text(f"{digest}  {output.name}\n", encoding="ascii")
     print("Per-user installation package:", output)

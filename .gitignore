@@ -14,6 +14,12 @@ __pycache__/
 *.key
 *.sqlite*
 *.vault
+*.vault-journal
+*.vault-shm
+*.vault-wal
+.vaulttrail-create-*/
+.vaulttrail-restore-*/
+.vaulttrail-copy-*/
 build/
 dist/
 scratch/
