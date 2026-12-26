@@ -1,16 +1,53 @@
 # VaultTrail
 
-[![Tests and recovery checks](https://github.com/asumovskiy/vaulttrail/actions/workflows/tests.yml/badge.svg)](https://github.com/asumovskiy/vaulttrail/actions/workflows/tests.yml)
+[Скачать для Windows](https://github.com/asumovskiy/vaulttrail/releases/latest) · [Проверки восстановления](https://github.com/asumovskiy/vaulttrail/actions/workflows/tests.yml) · [English](README.en.md)
 
-VaultTrail keeps encrypted versions of a local directory in a single SQLite file. Save a folder, change a few files and take another snapshot. You can compare the versions, recover one file or restore the entire tree. VaultTrail reads the restored files back and checks their SHA-256 digests before the destination becomes visible.
+Вчера в папке был нужный черновик. Сегодня вы его удалили и успели изменить несколько других файлов. VaultTrail позволяет открыть вчерашний снимок, найти черновик и вернуть его в отдельную папку, сохранив сегодняшнюю работу.
 
-The Python CLI and the PySide6 desktop app share one storage engine. The desktop interface is in Russian. The CLI prints JSON, and its help and documentation are in English. All examples use synthetic data.
+Приложение хранит зашифрованные версии локального каталога в одном файле SQLite. Повторяющиеся блоки хранятся один раз. При восстановлении программа собирает файлы во временной папке, повторно читает их с диска и сверяет SHA-256. Только после этого папка появляется по выбранному пути.
 
-![VaultTrail desktop showing the contents of a weather station archive, four versions and storage statistics](docs/desktop.png)
+![Четыре снимка архива метеостанций, список файлов и объём занятого места](docs/desktop.png)
 
-## Try it locally
+## Запуск в Windows без Python
 
-Use 64-bit CPython 3.10–3.12 on Windows or Linux. Python 3.12 is a good starting point. From the repository root, create and activate a virtual environment:
+На [странице релиза 0.1.0](https://github.com/asumovskiy/vaulttrail/releases/tag/v0.1.0) доступны две сборки x64:
+
+- [MSI](https://github.com/asumovskiy/vaulttrail/releases/download/v0.1.0/VaultTrail-0.1.0-x64.msi) — установка для текущего пользователя.
+- [Переносная версия](https://github.com/asumovskiy/vaulttrail/releases/download/v0.1.0/VaultTrail-0.1.0-x64-portable.zip) — распакуйте архив целиком и запустите `VaultTrail\VaultTrail.exe`. Соседние файлы нужны программе.
+
+Обе сборки без цифровой подписи. Windows может показать предупреждение. Контрольные суммы опубликованы в [SHA256SUMS.txt](https://github.com/asumovskiy/vaulttrail/releases/download/v0.1.0/SHA256SUMS.txt). Для проверки скачанного установщика в PowerShell:
+
+```powershell
+Get-FileHash .\VaultTrail-0.1.0-x64.msi -Algorithm SHA256
+```
+
+## Вернуть удалённый файл за минуту
+
+Для переносной версии выполните `.\VaultTrail\VaultTrail.exe --demo` из папки распаковки. Появятся четыре версии вымышленного архива метеостанций. Пароль примера `demo only - synthetic files` публичный. Для личных данных создайте отдельное хранилище.
+
+1. На вкладке **Изменения** сравните последний снимок с первым. В списке есть добавленная станция, изменённый файл измерений и удалённый черновик.
+2. Выберите первый снимок, откройте **Файлы** и найдите `draft.txt`. Выделите его и нажмите **Выбранное**. Укажите ещё не существующую папку. В ней появится `reports/draft.txt`.
+3. Нажмите **Новый снимок** и оставьте исходную папку. Без изменений в содержимом добавится ноль новых блоков данных.
+4. Нажмите **Проверить**. Меню **⋯** позволяет создать проверенную копию хранилища и посмотреть, какие снимки можно удалить.
+
+![Сравнение версий: добавленные, изменённые и удалённые файлы](docs/changes.png)
+
+## Сколько места занимают версии
+
+В одном запуске примера четыре дерева файлов суммарно занимали **66,0 МиБ**, уникальные зашифрованные блоки — **14,4 МиБ**, весь файл SQLite — **14,5 МиБ**. На каждом шаге сохранялись следующие объёмы новых блоков:
+
+| Снимок | Что изменилось | Новые данные, байт |
+| --- | --- | ---: |
+| 1 | Две станции и несколько небольших файлов | 12 584 415 |
+| 2 | В начало файла на 8 МиБ добавлен заголовок длиной 11 байт, появился отчёт | 375 666 |
+| 3 | Скопирован исходный файл, удалён черновик, обновлён отчёт | 76 |
+| 4 | Добавлена станция на 2 МиБ и обновлён индекс | 2 097 444 |
+
+Данные примера специально повторяются. Результат зависит от состава файлов. `stored_bytes` измеряет уникальные блоки после сжатия и шифрования. В `file_bytes` также входят таблицы SQLite, манифесты, каталог и свободные страницы. `new_bytes` описывает вклад снимка в момент создания.
+
+## Запуск из исходников
+
+Подходят 64-разрядный CPython 3.10–3.12, Windows или Linux. Из корня проекта:
 
 ```sh
 python -m venv .venv
@@ -20,31 +57,7 @@ python -m pip install -e ".[desktop]"
 python -m vaulttrail.desktop --demo
 ```
 
-The demo builds four snapshots of a fictional weather station archive in a new directory under the application's local data folder. It uses a **public demo passphrase**. Close the demo via the **⋯** menu and create a separate vault before working with personal files.
-
-1. Click **Изменения** (changes). Choose the oldest snapshot as the comparison point to see the new station, a modified binary file and the deleted draft.
-2. Select the oldest snapshot, open **Файлы** (files), search for `draft.txt` and click **Выбранное** (restore selection). Choose a new destination folder. The recovered file keeps its `reports/` parent.
-3. Click **Новый снимок** (new snapshot) and accept the default. All file content already exists, so the new snapshot adds zero encrypted chunks.
-4. Click **Проверить** (verify) to authenticate all versions. The **⋯** menu also offers a verified replica and a retention preview.
-
-![Changes since the first snapshot, with a selectable comparison point](docs/changes.png)
-
-### What gets reused?
-
-In one run of the supplied example, the four trees totaled **66.0 MiB**. Their encrypted chunks occupied **14.4 MiB** and the SQLite file occupied **14.5 MiB**. The sample deliberately reuses measurement data; results depend on the files.
-
-| Version | Change in the synthetic archive | New chunk payloads |
-| --- | --- | ---: |
-| 1 | Record two stations and several small files | 12,584,415 bytes |
-| 2 | Prepend an 11-byte header to an 8 MiB binary and add a report | 375,666 bytes |
-| 3 | Save another copy of the original binary, remove a draft, revise the report | 76 bytes |
-| 4 | Add a 2 MiB station and update the index | 2,097,444 bytes |
-
-`stored_bytes` in `list` measures unique, compressed and encrypted chunk payloads. `file_bytes` includes SQLite structures, manifests, the catalog and reusable pages. `new_bytes` is historical: it measures what that particular snapshot inserted at creation time. Small, unique files can cost more to store than their original size.
-
-## CLI walkthrough
-
-For CLI-only use, install with `python -m pip install -e .`. These commands create a new `lab` directory and work without a server:
+Для консольной версии без Qt достаточно `python -m pip install .`. Пример использует новые каталоги `lab` и `recovered`:
 
 ```sh
 vaulttrail demo lab
@@ -55,53 +68,53 @@ vaulttrail restore lab/Field-notes.vault latest recovered --only reports/overvie
 vaulttrail replica lab/Field-notes.vault second.vault
 ```
 
-The command `demo` prints the passphrase `demo only - synthetic files`. Use `latest`, a full snapshot ID or an unambiguous prefix of at least eight characters. The list runs from oldest to newest. To compare two versions, run `vaulttrail diff VAULT LEFT_ID RIGHT_ID`.
+`latest` обозначает последний снимок. Подойдут также полный идентификатор и однозначный префикс длиной от восьми символов. Для сравнения: `vaulttrail diff VAULT LEFT_ID RIGHT_ID`.
 
-### Back up your own directory
+### Собственная папка
 
-Choose a local folder with no active writers. Put the vault outside the source and use a strong, unique passphrase. Losing it makes recovery impossible. For example, with an existing `notes` directory:
+Закройте редакторы и другие программы, которые записывают данные в исходную папку. Разместите хранилище за её пределами. Потеря пароля делает восстановление невозможным. Для существующего каталога `notes`:
 
 ```sh
 vaulttrail init notes.vault
-vaulttrail backup notes.vault notes --label "Before editing"
+vaulttrail backup notes.vault notes --label "До правок"
 vaulttrail pin notes.vault latest
-# Edit the contents of notes, then close the editor.
-vaulttrail backup notes.vault notes --label "Reviewed"
+# Измените документы и закройте редактор.
+vaulttrail backup notes.vault notes --label "После правок"
 vaulttrail verify notes.vault
 vaulttrail restore notes.vault latest restored-notes
 ```
 
-`init`, `restore` and `replica` require a new destination under an existing parent. They refuse to overwrite even an empty directory. Use `vaulttrail passwd notes.vault` to change the passphrase. This rewraps the existing key; older copies still accept their old passphrases.
+`init`, `restore` и `replica` требуют новый путь в существующем родительском каталоге. Команда `passwd` меняет защиту основного ключа. Старые копии хранилища продолжают открываться прежней парольной фразой.
 
-For automation, put `--password-stdin` **before** the subcommand and pipe a single UTF-8 line from a secret manager. `passwd` reads two lines, current then new. Keep secrets out of command arguments and shell history. JSON outputs can contain private file names and digests. Errors go to stderr. Exit codes: `0` success, `1` general error, `2` argument error, `3` unlock failed, `4` integrity failure, `5` busy, `130` interrupted.
+Для автоматизации ставьте `--password-stdin` перед подкомандой. Передайте строку UTF-8 через стандартный ввод из менеджера секретов. Для `passwd` требуются две строки: старый и новый пароли. Ответы CLI в JSON могут содержать имена и контрольные суммы приватных файлов. Ошибки идут в stderr. Коды выхода: `0` — успех, `1` — общая ошибка, `2` — аргументы, `3` — разблокировка, `4` — целостность, `5` — хранилище занято, `130` — прерывание.
 
-## Recovery and retention
+## Проверка и хранение версий
 
-- `verify VAULT` checks SQLite structure, authenticates the catalog and manifests, reconstructs every file digest and checks for unreferenced objects. `verify VAULT ID` limits file verification to one snapshot.
-- Keep the full `anchor` from a trusted verification separately. `verify VAULT --anchor HEX` requires an exact catalog match. A successful catalog update changes the anchor. An old, intact copy can pass verification without an external anchor.
-- `replica VAULT NEW_FILE` uses SQLite's online backup API and verifies the staged copy against the captured anchor before publishing it. Store a copy on another device and test a restore.
-- `pin VAULT ID` protects a version from retention. `unpin` removes that protection. Retention keeps the union of the most recent snapshots, the latest snapshot on each of the most recent occupied UTC days and ISO weeks, and all pinned versions.
+- `verify VAULT` проверяет структуру SQLite, подлинность каталога и манифестов, контрольные суммы файлов и отсутствие потерянных связей. Для проверки содержимого одной версии укажите её ID.
+- Сохраните `anchor` отдельно. `verify VAULT --anchor HEX` проверяет точное совпадение каталога с сохранённым состоянием. После изменения каталога значение обновляется. Без внешнего эталона старая целая копия может успешно пройти проверку.
+- `replica VAULT NEW_FILE` создаёт копию через SQLite Online Backup API и проверяет её до публикации. Храните копию на другом устройстве и периодически пробуйте восстановить данные.
+- `pin` закрепляет снимок, `unpin` снимает защиту. Правила хранения объединяют последние версии, последние снимки за занятые дни UTC и недели ISO, а также закреплённые снимки.
 
 ```sh
 vaulttrail prune notes.vault --last 3 --daily 7 --weekly 4
 ```
 
-The command returns a preview with `keep`, `remove`, `reclaim_bytes` and a `confirmation` digest. Inspect the IDs. To apply it, repeat the same command with `--confirm DIGEST`. VaultTrail recomputes the plan inside a write transaction and verifies the repository before deleting anything. Changes to the catalog invalidate pending confirmations. SQLite can reuse freed pages. `vaulttrail compact notes.vault` performs a full verification followed by `VACUUM` to shrink the file; allow extra temporary disk space.
+Сначала команда показывает `keep`, `remove`, `reclaim_bytes` и контрольное значение `confirmation`. Проверьте список и при необходимости повторите команду с `--confirm DIGEST`. Внутри транзакции программа заново вычислит план и проверит хранилище. Изменение каталога отменяет старое подтверждение. SQLite повторно использует освободившиеся страницы. `vaulttrail compact notes.vault` выполняет полную проверку и `VACUUM`; понадобится дополнительное место на диске.
 
-## Engineering notes
+## Устройство и ограничения
 
-| Component | Responsibility |
+| Компонент | Ответственность |
 | --- | --- |
-| [Source scanner](src/vaulttrail/source.py) | Two tree scans, per-file checks and streaming FastCDC with stable boundaries across reads |
-| [Record format](src/vaulttrail/crypto.py) | Argon2id, separate HKDF keys, keyed content identifiers, optional Zstandard compression and AES-256-GCM |
-| [SQLite layer](src/vaulttrail/database.py) | Read transactions, single-writer snapshots, encrypted manifests and authentication of reused data |
-| [Repository](src/vaulttrail/store.py) | Catalog updates, integrity verification, retention, password changes and replicas |
-| [Restore](src/vaulttrail/restore.py) | Staging, digest verification, readback and atomic publication without replacement |
-| [Qt worker](src/vaulttrail/worker.py) | Serialized operations, progress and cooperative cancellation outside the UI thread |
+| [Сканер](src/vaulttrail/source.py) | Два обхода дерева, проверка изменений и потоковое разбиение FastCDC |
+| [Формат записей](src/vaulttrail/crypto.py) | Argon2id, раздельные ключи HKDF, идентификаторы блоков, Zstandard и AES-256-GCM |
+| [SQLite](src/vaulttrail/database.py) | Транзакции чтения и записи, зашифрованные манифесты, проверка повторно используемых данных |
+| [Репозиторий](src/vaulttrail/store.py) | Версии, проверка целостности, смена пароля, правила хранения и реплики |
+| [Восстановление](src/vaulttrail/restore.py) | Временная папка, повторное чтение и атомарная публикация без перезаписи |
+| [Поток Qt](src/vaulttrail/worker.py) | Прогресс и отмена длительных операций вне потока интерфейса |
 
-Read the [format and transaction design](docs/format.md) and [operating limits and recovery guide](docs/recovery.md). This project has no independent security audit. Keep another tested backup of important files. Use a trusted local filesystem, a trusted destination parent and a quiet source. Live databases, links, special files, ACLs, extended attributes and alternate data streams require other backup methods.
+Подробности: [формат и транзакции](docs/format.md) и [руководство по восстановлению](docs/recovery.md) на английском. Независимый аудит безопасности не проводился. Важным файлам нужна ещё одна проверенная резервная копия. Используйте доверенную локальную файловую систему. Для работающих БД, ссылок, специальных файлов, ACL, расширенных атрибутов и альтернативных потоков данных нужны другие средства.
 
-## Development
+## Разработка
 
 ```sh
 python -m pip install -e ".[dev]"
@@ -113,6 +126,6 @@ python -m pytest -q
 python -m pip wheel --no-deps . -w dist
 ```
 
-The suite includes a process killed before commit, a competing writer, an output name claimed during restore, altered encrypted records, a damaged staged file, content shifts, calendar retention and Qt workflows. The [CI workflow](.github/workflows/tests.yml) also checks that one system can read a vault produced on the other.
+Тесты охватывают прерывание процесса до фиксации транзакции, конкурирующую запись, появление чужой папки в месте восстановления, повреждённые блоки, изменения исходников и сценарии Qt. [GitHub Actions](.github/workflows/tests.yml) проверяет восстановление между Windows и Linux в обе стороны.
 
-On Windows, install `python -m pip install -e ".[desktop,build]"` and run `python tools/build_windows.py --msi`. This builds `dist/VaultTrail/VaultTrail.exe`, runs a recovery check inside the frozen app and creates an unsigned per-user MSI. The build extracts the installer into a temporary directory, checks each file against the standalone build, repeats the recovery test and writes a SHA-256 checksum. Omit `--msi` for the portable directory alone. Keep the entire directory together. The build downloads pinned Qt license texts and, for the installer, WiX 3.14.1 binaries. The application itself works offline.
+В Windows установите `python -m pip install -e ".[desktop,build]"` и выполните `python tools/build_windows.py --msi`. Сборщик проверяет восстановление в автономном приложении, распаковывает MSI во временную папку, сверяет содержимое и повторяет проверку. Для одной переносной папки опустите `--msi`. При сборке загружаются лицензии Qt и, для установщика, WiX 3.14.1. Готовое приложение работает без сети.
