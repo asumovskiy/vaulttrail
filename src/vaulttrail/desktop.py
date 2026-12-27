@@ -6,7 +6,17 @@ from pathlib import Path
 from threading import Event
 from uuid import uuid4
 
-from PySide6.QtCore import QMetaObject, QSize, QStandardPaths, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import (
+    QMetaObject,
+    QSize,
+    QSortFilterProxyModel,
+    QStandardPaths,
+    Qt,
+    QThread,
+    QTimer,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import QCloseEvent, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -31,13 +41,13 @@ from PySide6.QtWidgets import (
 )
 
 from vaulttrail.dialogs import ConfirmPrune, Destination, NewSnapshot, Passphrase, Retention
-from vaulttrail.file_table import FileTable
+from vaulttrail.file_table import SORT_ROLE, FileTable
 from vaulttrail.models import Snapshot
 from vaulttrail.source import Progress
 from vaulttrail.widgets import (
     ASSETS,
-    Landscape,
     SnapshotRow,
+    StorageInfo,
     button,
     glyph,
     human,
@@ -102,21 +112,22 @@ class Window(QMainWindow):
         layout.setSpacing(0)
         bar = QFrame()
         bar.setObjectName("top")
-        bar.setFixedHeight(72)
+        bar.setFixedHeight(54)
         self.filename = label("", "strong")
         self.filename.setMaximumWidth(230)
         self.filename.setMinimumWidth(0)
-        self.badge = label("Демо", "demo")
+        self.badge = label("(пример)", "muted")
         self.badge.setFixedHeight(26)
         self.divider = QFrame()
         self.divider.setObjectName("separator")
         self.divider.setFixedHeight(26)
-        self.new_button = button(" Новый снимок", self.new_snapshot, "primary", "plus")
+        self.new_button = button(" Новый снимок", self.new_snapshot, "", "plus")
         self.verify_button = button(" Проверить", self.verify, "", "verify")
         self.more = QToolButton()
         self.more.setIcon(icon("more"))
         self.more.setIconSize(QSize(20, 20))
-        self.more.setFixedSize(40, 39)
+        self.more.setFixedSize(34, 32)
+        self.more.setAccessibleName("Операции с хранилищем")
         self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.more.setToolTip("Операции с хранилищем")
         self.menu = QMenu(self.more)
@@ -129,18 +140,18 @@ class Window(QMainWindow):
         self.menu.addAction(icon("lock"), "Закрыть хранилище", self.lock)
         self.more.setMenu(self.menu)
         top = row(
-            glyph("logo", 36),
+            glyph("logo", 25),
             label("VaultTrail", "brand"),
             self.divider,
             self.filename,
             self.badge,
             None,
-            self.verify_button,
             self.new_button,
+            self.verify_button,
             self.more,
-            gap=13,
+            gap=9,
         )
-        top.setContentsMargins(27, 0, 27, 0)
+        top.setContentsMargins(14, 0, 14, 0)
         bar.setLayout(top)
         layout.addWidget(bar)
         self.stack = QStackedWidget()
@@ -161,8 +172,8 @@ class Window(QMainWindow):
         bottom = row(
             self.indicator, self.status, None, self.progress_bar, self.stop_button, self.hint, gap=7
         )
-        bottom.setContentsMargins(29, 0, 29, 0)
-        footer.setFixedHeight(49)
+        bottom.setContentsMargins(14, 0, 14, 0)
+        footer.setFixedHeight(35)
         footer.setLayout(bottom)
         layout.addWidget(footer)
 
@@ -171,24 +182,27 @@ class Window(QMainWindow):
         outer = QVBoxLayout(start)
         outer.setContentsMargins(60, 18, 60, 18)
         outer.addStretch()
-        box, body = panel((28, 28, 28, 28), 19)
-        box.setFixedWidth(810)
-        hero = Landscape(welcome=True)
-        body.addWidget(hero)
-        body.addWidget(label("Открыть хранилище", "h2"))
+        box, body = panel((28, 26, 28, 26), 12)
+        box.setFixedWidth(550)
+        body.addWidget(label("Хранилище резервных копий", "h1"))
         info = label(
-            "Файлы, их имена и история снимков хранятся в одном зашифрованном файле. Для знакомства с программой можно использовать готовый пример.",
+            "Откройте файл .vault или создайте хранилище для снимков папки. "
+            "Для доступа к снимкам понадобится парольная фраза.",
             "muted",
         )
         info.setWordWrap(True)
         body.addWidget(info)
+        body.addSpacing(6)
         body.addLayout(
             row(
-                button(" Открыть файл", self.open_file, "primary", "folder"),
-                button(" Создать хранилище", self.create_file, "", "plus"),
+                button(" Открыть файл…", self.open_file, "primary", "folder"),
+                button(" Создать хранилище…", self.create_file, "", "plus"),
                 None,
-                button("Попробовать демо", self.start_demo, "flat"),
             )
+        )
+        body.addSpacing(10)
+        body.addLayout(
+            row(button("Открыть пример с четырьмя снимками", self.start_demo, "flat"), None)
         )
         outer.addWidget(box, 0, Qt.AlignmentFlag.AlignHCenter)
         outer.addStretch()
@@ -197,30 +211,28 @@ class Window(QMainWindow):
     def _browser(self) -> QWidget:
         browser = QWidget()
         layout = QVBoxLayout(browser)
-        layout.setContentsMargins(26, 20, 26, 0)
-        layout.setSpacing(18)
-        self.hero = Landscape()
-        layout.addWidget(self.hero)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         split = QHBoxLayout()
-        split.setSpacing(17)
-        sidebar, side = panel((6, 15, 6, 10), 10)
-        sidebar.setFixedWidth(293)
+        split.setSpacing(0)
+        sidebar, side = panel((0, 14, 0, 0), 10)
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(276)
         self.counter = label("0", "count")
         header = row(label("История снимков", "h2"), None, self.counter)
-        header.setContentsMargins(13, 0, 13, 0)
+        header.setContentsMargins(16, 0, 16, 0)
         side.addLayout(header)
         self.snapshots = QListWidget()
+        self.snapshots.setAccessibleName("История снимков")
         self.snapshots.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.snapshots.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.snapshots.currentRowChanged.connect(self.choose_snapshot)
         side.addWidget(self.snapshots, 1)
-        side_hint = row(
-            glyph("pin", 16), label("Закреплённые версии сохраняются", "tiny"), None, gap=5
-        )
-        side_hint.setContentsMargins(13, 0, 0, 3)
-        side.addLayout(side_hint)
+        self.storage = StorageInfo()
+        side.addWidget(self.storage)
         split.addWidget(sidebar)
-        panel_widget, content = panel((16, 14, 16, 14), 10)
+        panel_widget, content = panel((18, 11, 18, 14), 8)
+        panel_widget.setObjectName("contents")
         self.heading = label("", "h2")
         self.heading.setMinimumWidth(0)
         self.pin_button = button("Закрепить", self.toggle_pin, "flat", "pin")
@@ -234,6 +246,7 @@ class Window(QMainWindow):
         self.files_tab.setChecked(True)
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
+        self.search.setAccessibleName("Поиск в снимке")
         self.search.setPlaceholderText("Найти файл или папку")
         self.search.setMaximumWidth(238)
         self.search.textChanged.connect(self.filter_rows)
@@ -247,13 +260,20 @@ class Window(QMainWindow):
         )
         self.table = QTableView()
         self.model = FileTable()
-        self.table.setModel(self.model)
+        self.sorted_files = QSortFilterProxyModel(self.table)
+        self.sorted_files.setSourceModel(self.model)
+        self.sorted_files.setSortRole(SORT_ROLE)
+        self.table.setModel(self.sorted_files)
+        self.table.horizontalHeader().setSortIndicatorClearable(True)
+        self.table.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
+        self.table.setSortingEnabled(True)
+        self.table.setAccessibleName("Содержимое снимка")
         self.table.setShowGrid(False)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(36)
+        self.table.verticalHeader().setDefaultSectionSize(32)
         self.table.setIconSize(QSize(17, 17))
         self.table.horizontalHeader().setDefaultAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
@@ -261,8 +281,9 @@ class Window(QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(1, 115)
-        self.table.setColumnWidth(2, 104)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(1, 116)
+        self.table.setColumnWidth(3, 108)
         self.table.selectionModel().selectionChanged.connect(self.selection)
         self.table.doubleClicked.connect(self.restore_selected)
         self.empty = label("", "muted")
@@ -271,8 +292,8 @@ class Window(QMainWindow):
         content.addWidget(self.table, 1)
         content.addWidget(self.empty, 1)
         self.file_count = label("", "tiny")
-        self.single_button = button("Выбранное", self.restore_selected)
-        self.restore_button = button(" Восстановить всё", self.restore_all, "primary", "restore")
+        self.single_button = button("Восстановить выбранное…", self.restore_selected)
+        self.restore_button = button(" Восстановить всё…", self.restore_all, "", "restore")
         content.addLayout(
             row(self.file_count, None, self.single_button, self.restore_button, gap=8)
         )
@@ -444,7 +465,7 @@ class Window(QMainWindow):
             control.show()
         self.badge.setVisible(self.demo)
         self.password_action.setEnabled(not self.demo)
-        self.hero.show_summary(view.summary)
+        self.storage.show_summary(view.summary)
         self.counter.setText(str(len(view.summary.snapshots)))
         self.hint.setText("Каталог  " + view.summary.anchor[:12])
         self.hint.setToolTip(view.summary.anchor)
@@ -455,9 +476,10 @@ class Window(QMainWindow):
         self.baseline.clear()
         for i, snap in enumerate(reversed(view.summary.snapshots)):
             item = QListWidgetItem()
-            item.setSizeHint(QSize(228, 76))
+            item.setSizeHint(QSize(228, 61))
             item.setToolTip(f"{snap.label}\n{snap.id}")
             item.setData(Qt.ItemDataRole.UserRole, snap.id)
+            item.setData(Qt.ItemDataRole.AccessibleTextRole, snap.label)
             self.snapshots.addItem(item)
             self.snapshots.setItemWidget(item, SnapshotRow(snap))
             if view.selected == snap.id:
@@ -478,6 +500,7 @@ class Window(QMainWindow):
             )
             self.heading.setToolTip(snap.id)
             self.pin_button.setText("Открепить" if snap.pinned else "Закрепить")
+            self.pin_button.setToolTip("При очистке закреплённые снимки остаются в хранилище")
             self.detail.setText(
                 f"Файлов: {snap.files}    ·    {human(snap.logical_bytes)}    ·    Новых блоков: {snap.new_chunks}    ·    Записано: {human(snap.new_bytes)}"
             )
@@ -505,6 +528,7 @@ class Window(QMainWindow):
 
     def populate_table(self) -> None:
         diff = self.diff_tab.isChecked()
+        self.table.setColumnWidth(2, 108 if diff else 160)
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)

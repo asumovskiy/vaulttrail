@@ -29,7 +29,7 @@ def smoke_test() -> int:
             root = Path(tmp)
             if not run("demo", path=root / "tour") or window.model.rowCount() != 10:
                 return 1
-            if window.windowIcon().pixmap(32, 32).isNull() or not window.hero.art.isValid():
+            if window.windowIcon().pixmap(32, 32).isNull() or window.storage.meter.value() <= 0:
                 return 2
             if not run("verify") or window.view.result.snapshots != 4:
                 return 3

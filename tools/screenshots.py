@@ -14,7 +14,7 @@ def capture() -> None:
     app = application()
     window = Window()
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
-    window.resize(1160, 920)
+    window.resize(1152, 740)
     window.show()
     loop = QEventLoop()
     window.worker.done.connect(loop.quit)

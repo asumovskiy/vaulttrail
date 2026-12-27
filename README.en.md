@@ -23,7 +23,7 @@ python -m vaulttrail.desktop --demo
 The demo builds four snapshots of a fictional weather station archive in a new directory under the application's local data folder. It uses a **public demo passphrase**. Close the demo via the **⋯** menu and create a separate vault before working with personal files.
 
 1. Click **Изменения** (changes). Choose the oldest snapshot as the comparison point to see the new station, a modified binary file and the deleted draft.
-2. Select the oldest snapshot, open **Файлы** (files), search for `draft.txt` and click **Выбранное** (restore selection). Choose a new destination folder. The recovered file keeps its `reports/` parent.
+2. Select the oldest snapshot, open **Файлы** (files), search for `draft.txt` and click **Восстановить выбранное…** (restore selection). Choose a new destination folder. The recovered file keeps its `reports/` parent.
 3. Click **Новый снимок** (new snapshot) and accept the default. All file content already exists, so the new snapshot adds zero encrypted chunks.
 4. Click **Проверить** (verify) to authenticate all versions. The **⋯** menu also offers a verified replica and a retention preview.
 

@@ -150,6 +150,34 @@ def test_demo_retention_baseline_and_repeat(qtbot, window, tmp_path, monkeypatch
     assert window.view.summary.snapshots[0].pinned
 
 
+def test_file_browser_sort_preserves_restore_target(qtbot, window, tmp_path):
+    window.submit("demo", path=tmp_path / "archive")
+    idle(qtbot, window)
+    assert 775 < window.storage.meter.value() < 790
+    window.table.sortByColumn(3, Qt.SortOrder.DescendingOrder)
+    window.table.selectRow(0)
+    path = window.current_path()
+    assert path and path.endswith(".bin")
+    window.table.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+    assert window.current_path() == path
+    respond(Destination, lambda form: form.name.setText("sorted"))
+    window.single_button.click()
+    idle(qtbot, window)
+    assert (tmp_path / "archive" / "sorted" / path).read_bytes() == (
+        tmp_path / "archive" / "Field-notes" / path
+    ).read_bytes()
+    window.diff_tab.click()
+    window.baseline.setCurrentIndex(window.baseline.count() - 1)
+    idle(qtbot, window)
+    for i in range(window.model.rowCount()):
+        if window.model.index(i, 0).data().endswith("draft.txt"):
+            assert window.model.index(i, 2).data().endswith(" Б")
+            assert window.model.index(i, 3).data() == "–"
+            break
+    else:
+        pytest.fail("Expected a deleted draft")
+
+
 def test_wrong_password_and_damaged_latest_leave_earlier_version_available(
     window, qtbot, vault, source, tmp_path
 ):

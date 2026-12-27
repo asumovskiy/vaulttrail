@@ -4,13 +4,14 @@ from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPaintEvent, QPixmap
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -39,7 +40,7 @@ GLYPHS = {
 
 
 @lru_cache(maxsize=48)
-def icon(name: str, color: str = "#246b59") -> QIcon:
+def icon(name: str, color: str = "#445363") -> QIcon:
     if name == "logo":
         return QIcon(str(ASSETS / "logo.svg"))
     width = "3.8" if name == "more" else "1.85"
@@ -74,7 +75,7 @@ def label(text: str, style: str = "") -> QLabel:
     return widget
 
 
-def glyph(name: str, size: int = 18, color: str = "#246b59") -> QLabel:
+def glyph(name: str, size: int = 18, color: str = "#445363") -> QLabel:
     item = label("")
     item.setFixedSize(size, size)
     item.setPixmap(icon(name, color).pixmap(size, size))
@@ -88,8 +89,8 @@ def button(
     result.setObjectName(style)
     result.setCursor(Qt.CursorShape.PointingHandCursor)
     if image:
-        result.setIcon(icon(image, "#ffffff" if style == "primary" else "#236b58"))
-        result.setIconSize(QSize(18, 18))
+        result.setIcon(icon(image))
+        result.setIconSize(QSize(16, 16))
     result.clicked.connect(callback)
     result.setAutoDefault(False)
     return result
@@ -118,63 +119,48 @@ def panel(
     return frame, box
 
 
-class Landscape(QFrame):
-    def __init__(self, *, welcome: bool = False) -> None:
+class StorageInfo(QFrame):
+    """Compare the stored blocks with file sizes across all snapshots."""
+
+    def __init__(self) -> None:
         super().__init__()
-        self.art = QSvgRenderer(str(ASSETS / "ridge.svg"), self)
-        self.setFixedHeight(150)
+        self.setObjectName("storage")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(25, 16, 25, 18)
-        layout.setSpacing(8)
-        if welcome:
-            layout.addStretch()
-            layout.addWidget(label("Зашифрованные копии", "h1"))
-            layout.addWidget(label("Версии папок на вашем компьютере", "metric"))
-            layout.addStretch()
-            return
-        self.message = label("Локальное хранилище", "eyebrow")
-        layout.addLayout(row(glyph("lock", 16), self.message, None, gap=6))
-        metrics = QHBoxLayout()
-        metrics.setSpacing(32)
-        self.numbers = []
-        for name in ("Все версии", "В хранилище", "Экономия места"):
-            box = QVBoxLayout()
-            box.setSpacing(1)
-            value = label("0", "number")
-            box.addWidget(value)
-            box.addWidget(label(name, "metric"))
-            self.numbers.append(value)
-            metrics.addLayout(box)
-        metrics.addStretch()
-        layout.addLayout(metrics)
-        self.caption = label("", "metric")
-        layout.addWidget(self.caption)
+        layout.setContentsMargins(16, 13, 16, 12)
+        layout.setSpacing(6)
+        self.savings = label("", "strong")
+        layout.addWidget(self.savings)
+        self.meter = QProgressBar()
+        self.meter.setTextVisible(False)
+        self.meter.setRange(0, 1000)
+        self.meter.setAccessibleName("Экономия места на блоках")
+        layout.addWidget(self.meter)
+        self.values = []
+        for name in ("Все снимки", "Данные блоков", "Уникальных блоков", "Файл на диске"):
+            value = label("", "value")
+            self.values.append(value)
+            layout.addLayout(row(label(name, "muted"), None, value))
+        layout.addSpacing(3)
+        layout.addLayout(row(glyph("lock", 14), label("AES-256-GCM  /  Argon2id", "tiny"), None))
+        self.setToolTip(
+            "Экономия рассчитана по объёму зашифрованных блоков относительно всех снимков. "
+            "На диске также хранятся каталог, манифесты и свободные страницы SQLite."
+        )
 
     def show_summary(self, summary: Summary) -> None:
         logical = summary.logical_bytes
-        ratio = 100 * (1 - summary.stored_bytes / logical) if logical else 0
-        self.numbers[0].setText(human(logical))
-        self.numbers[1].setText(human(summary.stored_bytes))
-        self.numbers[2].setText(f"{ratio:.1f} %".replace(".", ","))
-        self.message.setText("AES-256-GCM   /   Argon2id")
-        self.caption.setText(
-            f"Уникальных блоков: {summary.unique_chunks}     ·     Файл на диске: {human(summary.file_bytes)}"
-        )
-        self.setToolTip(
-            "Экономия по размеру зашифрованных блоков относительно суммы размеров файлов всех версий. Файл SQLite дополнительно содержит каталог, манифесты и свободные страницы."
-        )
-
-    def paintEvent(self, event: QPaintEvent) -> None:
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        bounds = QRectF(self.rect())
-        clip = QPainterPath()
-        clip.addRoundedRect(bounds, 15, 15)
-        painter.setClipPath(clip)
-        painter.fillRect(bounds, QColor("#e2efe8"))
-        width = min(self.width() - 260, self.height() * 3.3)
-        self.art.render(painter, QRectF(self.width() - width, 0, width + 1, self.height()))
-        painter.end()
+        stored = summary.stored_bytes
+        ratio = stored / logical if logical else 0
+        self.meter.setValue(max(0, round(1000 * (1 - ratio))) if logical else 0)
+        caption = "Нет данных"
+        if logical:
+            change = "Экономия" if ratio <= 1 else "Накладные расходы"
+            caption = f"{change} {abs(1 - ratio):.1%}".replace(".", ",")
+        self.savings.setText(caption)
+        self.values[0].setText(human(logical))
+        self.values[1].setText(human(stored))
+        self.values[2].setText(str(summary.unique_chunks))
+        self.values[3].setText(human(summary.file_bytes))
 
 
 class SnapshotRow(QWidget):
@@ -182,8 +168,8 @@ class SnapshotRow(QWidget):
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 9, 14, 9)
-        layout.setSpacing(5)
+        layout.setContentsMargins(13, 7, 14, 7)
+        layout.setSpacing(3)
         name = label(snapshot.label, "strong")
         name.setText(
             name.fontMetrics().elidedText(snapshot.label, Qt.TextElideMode.ElideRight, 205)

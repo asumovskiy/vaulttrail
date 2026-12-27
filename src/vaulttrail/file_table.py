@@ -1,5 +1,6 @@
 """Render only visible rows, even when a manifest contains thousands of entries."""
 
+from datetime import datetime
 from html import escape
 from pathlib import PurePosixPath
 
@@ -14,6 +15,15 @@ COLORS = {"added": "#1d7351", "modified": "#a15c0a", "removed": "#aa4134", "meta
 ICONS = {".csv": "data", ".bin": "binary", ".json": "binary"}
 TINT = {"folder": "#b57f33", "binary": "#5477a4", "file": "#657c72", "data": "#248362"}
 ROOT_INDEX = QModelIndex()
+SORT_ROLE = Qt.ItemDataRole.UserRole + 1
+RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+
+
+def timestamp(nanos: int) -> str:
+    try:
+        return datetime.fromtimestamp(nanos // 1_000_000_000).strftime("%d.%m.%Y %H:%M")
+    except (OverflowError, OSError, ValueError):
+        return "–"
 
 
 class FileTable(QAbstractTableModel):
@@ -31,7 +41,7 @@ class FileTable(QAbstractTableModel):
         self._rows = changes if changes is not None else (manifest.entries if manifest else ())
         self._visible = None
         self.endResetModel()
-        self.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, 2)
+        self.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, 3)
 
     def filter_paths(self, query: str) -> None:
         key = query.casefold()
@@ -47,14 +57,23 @@ class FileTable(QAbstractTableModel):
         return len(self._rows) if self._visible is None else len(self._visible)
 
     def columnCount(self, parent: QModelIndex | QPersistentModelIndex = ROOT_INDEX) -> int:
-        return 0 if parent.isValid() else 3
+        return 0 if parent.isValid() else 4
 
     def headerData(
         self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole
-    ) -> str | None:
-        if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:
-            return ("Путь", "Изменение" if self._diff else "Тип", "Размер")[section]
+    ) -> object:
+        if orientation != Qt.Orientation.Horizontal:
+            return None
+        if role == Qt.ItemDataRole.TextAlignmentRole and self._numeric(section):
+            return RIGHT
+        if role == Qt.ItemDataRole.DisplayRole:
+            if self._diff:
+                return ("Путь", "Изменение", "Было", "Стало")[section]
+            return ("Путь", "Тип", "Дата изменения", "Размер")[section]
         return None
+
+    def _numeric(self, column: int) -> bool:
+        return column == 3 or (self._diff and column == 2)
 
     def data(
         self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole
@@ -64,6 +83,8 @@ class FileTable(QAbstractTableModel):
         item = self._rows[self._visible[index.row()] if self._visible is not None else index.row()]
         column = index.column()
         folder = item.kind == "directory"
+        if role == Qt.ItemDataRole.TextAlignmentRole and self._numeric(column):
+            return RIGHT
         if role == Qt.ItemDataRole.UserRole:
             return None if isinstance(item, Difference) and item.after is None else item.path
         if role == Qt.ItemDataRole.ToolTipRole:
@@ -82,10 +103,10 @@ class FileTable(QAbstractTableModel):
             return icon(image, TINT[image])
         if column == 1 and role == Qt.ItemDataRole.ForegroundRole and isinstance(item, Difference):
             return QColor(COLORS[item.change])
-        if role != Qt.ItemDataRole.DisplayRole:
+        if role not in (Qt.ItemDataRole.DisplayRole, SORT_ROLE):
             return None
         if column == 0:
-            return "  " + item.path
+            return item.path.casefold() if role == SORT_ROLE else "  " + item.path
         if column == 1:
             if isinstance(item, Difference):
                 return CHANGES[item.change]
@@ -94,8 +115,14 @@ class FileTable(QAbstractTableModel):
                 if folder
                 else PurePosixPath(item.path).suffix.removeprefix(".").upper() or "Файл"
             )
+        if column == 2 and isinstance(item, Entry):
+            return item.mtime_ns if role == SORT_ROLE else timestamp(item.mtime_ns)
+        if isinstance(item, Difference):
+            size = item.before if column == 2 else item.after
+        else:
+            size = item.size
+        if role == SORT_ROLE:
+            return -1 if folder or size is None else size
         if folder:
             return ""
-        if isinstance(item, Difference):
-            return human(item.after) if item.after is not None else "—"
-        return human(item.size)
+        return human(size) if size is not None else "–"
